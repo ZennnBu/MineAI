@@ -1,0 +1,21 @@
+name: MineAI
+version: 1.0.0
+main: com.zennbu.mineai.MineAIPlugin
+api-version: '1.21'
+author: Zennbu
+description: A premium in-game AI chat assistant
+commands:
+  ai:
+    description: Open your personal MineAI assistant
+    usage: /ai
+  mineai:
+    description: MineAI administration
+    usage: /mineai <setlink|status|reload>
+    permission: mineai.admin
+permissions:
+  mineai.use:
+    description: Allows using MineAI
+    default: true
+  mineai.admin:
+    description: Allows configuring MineAI
+    default: op
