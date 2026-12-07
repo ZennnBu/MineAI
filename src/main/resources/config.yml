@@ -1,0 +1,18 @@
+# MineAI - Black, white and shiny gold theme
+# Paste a FULL OpenAI-compatible chat-completions endpoint.
+# A normal consumer chat webpage URL is not an API endpoint.
+# No API key is stored or sent by this plugin.
+provider:
+  endpoint: ""
+  model: "default"
+  timeout-seconds: 45
+
+chat:
+  max-history-messages: 24
+  max-message-length: 500
+  cooldown-seconds: 3
+  max-response-chars: 3000
+
+gui:
+  title: "&8&lMINE&6&lAI &8• &fAssistant"
+  rows: 6
