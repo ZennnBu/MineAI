@@ -10,7 +10,7 @@ commands:
     usage: /ai
   mineai:
     description: MineAI administration
-    usage: /mineai <setlink|status|reload>
+    usage: /mineai <status|reload>
     permission: mineai.admin
 permissions:
   mineai.use:
