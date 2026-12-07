@@ -3,6 +3,7 @@ package com.zennbu.mineai;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
@@ -31,15 +32,15 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Long> cooldowns = new ConcurrentHashMap<>();
     private final Map<UUID, Boolean> awaitingInput = new ConcurrentHashMap<>();
     private ConversationStore store;
-    private AiClient aiClient;
+    private static final String CHATGPT_URL = "https://chatgpt.com/";
+    private final ChatGPTWebsiteStatus websiteStatus = new ChatGPTWebsiteStatus();
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         store = new ConversationStore(this);
-        aiClient = new AiClient();
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("MineAI enabled. Configure provider.endpoint to connect an AI service.");
+        getLogger().info("MineAI enabled. ChatGPT website availability mode is active.");
     }
 
     @Override
@@ -108,13 +109,10 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
         for (int slot = 0; slot < 54; slot++) inventory.setItem(slot, filler);
         inventory.setItem(4, item(Material.GOLD_INGOT, "✦ MineAI Assistant", List.of("Your personal knowledge companion", "Theme: Black • White • Shiny Gold")));
         inventory.setItem(20, item(Material.WRITABLE_BOOK, "Chat with AI", List.of("Start or continue your conversation", "Click to enter a message")));
-        inventory.setItem(22, item(Material.BOOKSHELF, "Knowledge Center", List.of("Learn Minecraft, coding and general topics", "Choose a starter question")));
+        inventory.setItem(22, item(Material.PAPER, "Open ChatGPT Website", List.of("Open the official ChatGPT website", "A website link cannot power in-game AI replies")));
         inventory.setItem(24, item(Material.CLOCK, "Chat History", List.of("View your recent conversation", "Messages saved privately for you")));
         inventory.setItem(31, item(Material.GOLD_NUGGET, "New Conversation", List.of("Clear your current conversation")));
-        String endpoint = getConfig().getString("provider.endpoint", "");
-        inventory.setItem(40, item(endpoint.isBlank() ? Material.REDSTONE : Material.LIME_DYE,
-                endpoint.isBlank() ? "AI Not Configured" : "AI Link Saved",
-                List.of(endpoint.isBlank() ? "Ask an administrator to configure MineAI" : "Connection will be checked when you send a message")));
+        inventory.setItem(40, item(Material.CLOCK, "ChatGPT Website Status", List.of("Checking website...", "Click to refresh")));
         inventory.setItem(49, item(Material.BARRIER, "Close", List.of("Close this menu")));
         player.openInventory(inventory);
     }
@@ -136,14 +134,10 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
         int slot = event.getRawSlot();
         if (slot < 0 || slot >= event.getInventory().getSize()) return;
         switch (slot) {
-            case 20 -> requestInput(player, "Type your message in chat. Type 'cancel' to stop.");
-            case 22 -> {
-                player.closeInventory();
-                player.sendMessage(Component.text("MineAI Knowledge Center — choose a topic:", GOLD));
-                player.sendMessage(Component.text("1) Explain Minecraft plugin development", WHITE));
-                player.sendMessage(Component.text("2) Teach me Java basics", WHITE));
-                player.sendMessage(Component.text("3) Explain redstone and game mechanics", WHITE));
-                player.sendMessage(Component.text("Use /ai again, then Chat with AI to ask your own question.", NamedTextColor.GRAY));
+            case 20, 22 -> sendChatGPTLink(player);
+            case 40 -> {
+                player.sendMessage(Component.text("Checking ChatGPT website...", GOLD));
+                refreshWebsiteStatus(player, event.getInventory());
             }
             case 24 -> showHistory(player);
             case 31 -> {
@@ -237,6 +231,23 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
                 player.sendMessage(Component.text("Use /ai to open your assistant again.", NamedTextColor.GRAY));
             });
         });
+    }
+
+    private void sendChatGPTLink(Player player) {
+        player.sendMessage(Component.text("MineAI • ChatGPT", GOLD));
+        player.sendMessage(Component.text("Open ChatGPT in your browser to chat. This website link does not provide in-game AI replies.", WHITE));
+        player.sendMessage(Component.text("Click here to open ChatGPT", GOLD).clickEvent(ClickEvent.openUrl(CHATGPT_URL)));
+    }
+
+    private void refreshWebsiteStatus(Player player, Inventory inventory) {
+        websiteStatus.check().whenComplete((reachable, error) -> Bukkit.getScheduler().runTask(this, () -> {
+            if (!player.isOnline() || !player.getOpenInventory().getTopInventory().equals(inventory)) return;
+            boolean online = error == null && Boolean.TRUE.equals(reachable);
+            inventory.setItem(40, item(online ? Material.LIME_DYE : Material.REDSTONE,
+                    online ? "ChatGPT Website Reachable" : "ChatGPT Website Unavailable",
+                    List.of(online ? "Public website responded." : "Could not reach chatgpt.com.",
+                            "This does not verify login or AI access.", "Click to refresh status.")));
+        }));
     }
 
     private void trimHistory(List<ConversationStore.Message> messages) {
