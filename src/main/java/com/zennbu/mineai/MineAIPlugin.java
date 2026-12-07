@@ -74,29 +74,23 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
                 return true;
             }
             if (args.length == 0) {
-                sender.sendMessage("MineAI: /mineai setlink <https-endpoint> | status | reload");
+                sender.sendMessage("MineAI: /mineai status | reload");
                 return true;
             }
             switch (args[0].toLowerCase()) {
-                case "setlink" -> {
-                    if (args.length != 2) {
-                        sender.sendMessage("Usage: /mineai setlink <full-chat-completions-endpoint>");
-                        return true;
-                    }
-                    getConfig().set("provider.endpoint", args[1]);
-                    saveConfig();
-                    sender.sendMessage("MineAI endpoint saved. Use /mineai status to check its format.");
-                }
                 case "status" -> {
-                    String endpoint = getConfig().getString("provider.endpoint", "");
-                    sender.sendMessage("MineAI endpoint: " + (endpoint.isBlank() ? "NOT CONFIGURED" : "CONFIGURED (not yet tested)"));
-                    sender.sendMessage("Keyless mode: enabled; only endpoints that permit unauthenticated requests will work.");
+                    sender.sendMessage("Checking ChatGPT website availability...");
+                    websiteStatus.check().whenComplete((result, error) -> Bukkit.getScheduler().runTask(this, () -> {
+                        String status = error == null && Boolean.TRUE.equals(result) ? "REACHABLE" : "UNAVAILABLE";
+                        sender.sendMessage("ChatGPT website: " + status);
+                        sender.sendMessage("Website reachability only; this does not verify login or provide in-game AI chat.");
+                    }));
                 }
                 case "reload" -> {
                     reloadConfig();
                     sender.sendMessage("MineAI configuration reloaded.");
                 }
-                default -> sender.sendMessage("Usage: /mineai setlink <url> | status | reload");
+                default -> sender.sendMessage("Usage: /mineai status | reload");
             }
             return true;
         }
@@ -115,6 +109,7 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
         inventory.setItem(40, item(Material.CLOCK, "ChatGPT Website Status", List.of("Checking website...", "Click to refresh")));
         inventory.setItem(49, item(Material.BARRIER, "Close", List.of("Close this menu")));
         player.openInventory(inventory);
+        refreshWebsiteStatus(player, inventory);
     }
 
     private ItemStack item(Material material, String name, List<String> lore) {
@@ -172,65 +167,6 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
         awaitingInput.put(player.getUniqueId(), true);
         player.closeInventory();
         player.sendMessage(Component.text(prompt, GOLD));
-    }
-
-    @EventHandler
-    public void onPlayerChat(AsyncPlayerChatEvent event) {
-        UUID id = event.getPlayer().getUniqueId();
-        if (!awaitingInput.remove(id, true)) return;
-        event.setCancelled(true);
-        String question = event.getMessage().trim();
-        Player player = event.getPlayer();
-        if (question.equalsIgnoreCase("cancel")) {
-            Bukkit.getScheduler().runTask(this, () -> player.sendMessage(Component.text("MineAI input cancelled.", NamedTextColor.GRAY)));
-            return;
-        }
-        int maxLength = getConfig().getInt("chat.max-message-length", 500);
-        if (question.isBlank() || question.length() > maxLength) {
-            Bukkit.getScheduler().runTask(this, () -> player.sendMessage(Component.text("Message must be between 1 and " + maxLength + " characters.", NamedTextColor.RED)));
-            return;
-        }
-        long now = System.currentTimeMillis();
-        long previous = cooldowns.getOrDefault(id, 0L);
-        int cooldown = getConfig().getInt("chat.cooldown-seconds", 3);
-        if (now - previous < TimeUnit.SECONDS.toMillis(cooldown)) {
-            Bukkit.getScheduler().runTask(this, () -> player.sendMessage(Component.text("Please wait before sending another message.", NamedTextColor.RED)));
-            return;
-        }
-        cooldowns.put(id, now);
-        List<ConversationStore.Message> conversation = history(id);
-        conversation.add(new ConversationStore.Message("user", question));
-        trimHistory(conversation);
-        store.save(id, conversation);
-
-        String endpoint = getConfig().getString("provider.endpoint", "");
-        if (endpoint.isBlank()) {
-            Bukkit.getScheduler().runTask(this, () -> player.sendMessage(Component.text("MineAI is not configured yet. Ask an administrator to set a compatible AI endpoint.", NamedTextColor.RED)));
-            return;
-        }
-        List<ConversationStore.Message> snapshot = List.copyOf(conversation);
-        String model = getConfig().getString("provider.model", "default");
-        int timeout = getConfig().getInt("provider.timeout-seconds", 45);
-        Bukkit.getScheduler().runTask(this, () -> player.sendMessage(Component.text("MineAI is thinking...", GOLD)));
-        aiClient.ask(endpoint, model, timeout, snapshot).whenComplete((answer, error) -> {
-            Bukkit.getScheduler().runTask(this, () -> {
-                if (!player.isOnline()) return;
-                if (error != null) {
-                    player.sendMessage(Component.text("MineAI connection error: " + rootMessage(error), NamedTextColor.RED));
-                    return;
-                }
-                String safeAnswer = trim(answer, getConfig().getInt("chat.max-response-chars", 3000));
-                List<ConversationStore.Message> current = history(id);
-                current.add(new ConversationStore.Message("assistant", safeAnswer));
-                trimHistory(current);
-                store.save(id, current);
-                player.sendMessage(Component.text("✦ MineAI", GOLD));
-                for (String line : wrap(safeAnswer, 240)) {
-                    player.sendMessage(Component.text(line, WHITE));
-                }
-                player.sendMessage(Component.text("Use /ai to open your assistant again.", NamedTextColor.GRAY));
-            });
-        });
     }
 
     private void sendChatGPTLink(Player player) {
