@@ -101,8 +101,8 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
         Inventory inventory = Bukkit.createInventory(null, 54, Component.text("MINEAI  •  ASSISTANT", GOLD));
         ItemStack filler = item(Material.BLACK_STAINED_GLASS_PANE, " ", List.of());
         for (int slot = 0; slot < 54; slot++) inventory.setItem(slot, filler);
-        inventory.setItem(4, item(Material.GOLD_INGOT, "✦ MineAI Assistant", List.of("Your personal knowledge companion", "Theme: Black • White • Shiny Gold")));
-        inventory.setItem(20, item(Material.WRITABLE_BOOK, "Chat with AI", List.of("Start or continue your conversation", "Click to enter a message")));
+        inventory.setItem(4, item(Material.GOLD_INGOT, "✦ MineAI Assistant", List.of("Your personal AI assistant", "Theme: Black • White • Shiny Gold")));
+        inventory.setItem(20, item(Material.WRITABLE_BOOK, "Open ChatGPT", List.of("Open the official ChatGPT website", "Chat in your browser")));
         inventory.setItem(22, item(Material.PAPER, "Open ChatGPT Website", List.of("Open the official ChatGPT website", "A website link cannot power in-game AI replies")));
         inventory.setItem(24, item(Material.PAPER, "Website-Only Mode", List.of("ChatGPT opens in your browser", "In-game AI replies are not available from a webpage link alone")));
         inventory.setItem(31, item(Material.LIME_DYE, "Refresh Website Status", List.of("Check whether chatgpt.com responds")));
@@ -135,12 +135,6 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
                 refreshWebsiteStatus(player, event.getInventory());
             }
             case 24 -> sendChatGPTLink(player);
-            case 31 -> {
-                store.clear(player.getUniqueId());
-                conversations.put(player.getUniqueId(), new ArrayList<>());
-                player.sendMessage(Component.text("Your MineAI conversation was cleared.", GOLD));
-                openMainMenu(player);
-            }
             case 49 -> player.closeInventory();
             default -> { }
         }
