@@ -1,11 +1,8 @@
 # MineAI - Black, white and shiny gold theme
-# Paste a FULL OpenAI-compatible chat-completions endpoint.
-# A normal consumer chat webpage URL is not an API endpoint.
-# No API key is stored or sent by this plugin.
-provider:
-  endpoint: ""
-  model: "default"
-  timeout-seconds: 45
+# ChatGPT website-only mode. This checks public website reachability, not login or AI chat access.
+chatgpt:
+  website-url: "https://chatgpt.com/"
+  status-check-timeout-seconds: 12
 
 chat:
   max-history-messages: 24
