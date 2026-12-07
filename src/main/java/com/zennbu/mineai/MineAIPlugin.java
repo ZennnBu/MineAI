@@ -3,7 +3,6 @@ package com.zennbu.mineai;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
-import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
@@ -28,25 +27,29 @@ import java.util.concurrent.TimeUnit;
 public final class MineAIPlugin extends JavaPlugin implements Listener {
     private static final TextColor GOLD = TextColor.fromHexString("#D8A63C");
     private static final TextColor WHITE = TextColor.fromHexString("#F4F1E8");
+    private static final String MENU_TITLE = "MINEAI  •  ASSISTANT";
+
     private final Map<UUID, List<ConversationStore.Message>> conversations = new ConcurrentHashMap<>();
     private final Map<UUID, Long> cooldowns = new ConcurrentHashMap<>();
     private final Map<UUID, Boolean> awaitingInput = new ConcurrentHashMap<>();
     private ConversationStore store;
-    private static final String CHATGPT_URL = "https://chatgpt.com/";
-    private final ChatGPTWebsiteStatus websiteStatus = new ChatGPTWebsiteStatus();
+    private ChatBackendClient backend;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         store = new ConversationStore(this);
+        backend = new ChatBackendClient();
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("MineAI enabled. ChatGPT website availability mode is active.");
+        getLogger().info("MineAI enabled. In-game chat backend integration is ready.");
     }
 
     @Override
     public void onDisable() {
-        for (Map.Entry<UUID, List<ConversationStore.Message>> entry : conversations.entrySet()) {
-            store.save(entry.getKey(), entry.getValue());
+        if (store != null) {
+            for (Map.Entry<UUID, List<ConversationStore.Message>> entry : conversations.entrySet()) {
+                store.save(entry.getKey(), entry.getValue());
+            }
         }
     }
 
@@ -68,6 +71,7 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
             openMainMenu(player);
             return true;
         }
+
         if (command.getName().equalsIgnoreCase("mineai")) {
             if (!sender.hasPermission("mineai.admin")) {
                 sender.sendMessage("You do not have permission.");
@@ -79,12 +83,14 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
             }
             switch (args[0].toLowerCase()) {
                 case "status" -> {
-                    sender.sendMessage("Checking ChatGPT website availability...");
-                    websiteStatus.check().whenComplete((result, error) -> Bukkit.getScheduler().runTask(this, () -> {
-                        String status = error == null && Boolean.TRUE.equals(result) ? "REACHABLE" : "UNAVAILABLE";
-                        sender.sendMessage("ChatGPT website: " + status);
-                        sender.sendMessage("Website reachability only; this does not verify login or provide in-game AI chat.");
-                    }));
+                    String url = getConfig().getString("backend.url", "");
+                    sender.sendMessage("Checking MineAI backend...");
+                    if (url.isBlank()) {
+                        sender.sendMessage("Backend: NOT CONFIGURED (set backend.url in config.yml)");
+                    } else {
+                        backend.check(url).thenAccept(status -> Bukkit.getScheduler().runTask(this,
+                                () -> sender.sendMessage("MineAI backend: " + status)));
+                    }
                 }
                 case "reload" -> {
                     reloadConfig();
@@ -98,25 +104,32 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
     }
 
     private void openMainMenu(Player player) {
-        Inventory inventory = Bukkit.createInventory(null, 54, Component.text("MINEAI  •  ASSISTANT", GOLD));
+        Inventory inventory = Bukkit.createInventory(null, 54, Component.text(MENU_TITLE, GOLD));
         ItemStack filler = item(Material.BLACK_STAINED_GLASS_PANE, " ", List.of());
         for (int slot = 0; slot < 54; slot++) inventory.setItem(slot, filler);
-        inventory.setItem(4, item(Material.GOLD_INGOT, "✦ MineAI Assistant", List.of("Your personal AI assistant", "Theme: Black • White • Shiny Gold")));
-        inventory.setItem(20, item(Material.WRITABLE_BOOK, "Open ChatGPT", List.of("Open the official ChatGPT website", "Chat in your browser")));
-        inventory.setItem(22, item(Material.PAPER, "Open ChatGPT Website", List.of("Open the official ChatGPT website", "A website link cannot power in-game AI replies")));
-        inventory.setItem(24, item(Material.PAPER, "Website-Only Mode", List.of("ChatGPT opens in your browser", "In-game AI replies are not available from a webpage link alone")));
-        inventory.setItem(31, item(Material.LIME_DYE, "Refresh Website Status", List.of("Check whether chatgpt.com responds")));
-        inventory.setItem(40, item(Material.CLOCK, "ChatGPT Website Status", List.of("Checking website...", "Click to refresh")));
+        inventory.setItem(4, item(Material.GOLD_INGOT, "✦ MineAI Assistant",
+                List.of("Private AI chat inside Minecraft", "Black • White • Shiny Gold")));
+        inventory.setItem(20, item(Material.WRITABLE_BOOK, "Start Conversation",
+                List.of("Click, then type your message in chat", "AI replies will appear in Minecraft chat")));
+        inventory.setItem(22, item(Material.BOOK, "Conversation History",
+                List.of("View your recent private messages")));
+        inventory.setItem(24, item(Material.BARRIER, "Clear Conversation",
+                List.of("Erase your saved MineAI conversation")));
+        inventory.setItem(31, item(Material.LIME_DYE, "Refresh Backend Status",
+                List.of("Check your configured MineAI backend")));
+        inventory.setItem(40, item(Material.CLOCK, "Backend Status", List.of("Checking backend...")));
         inventory.setItem(49, item(Material.BARRIER, "Close", List.of("Close this menu")));
         player.openInventory(inventory);
-        refreshWebsiteStatus(player, inventory);
+        refreshBackendStatus(player, inventory);
     }
 
     private ItemStack item(Material material, String name, List<String> lore) {
         ItemStack stack = new ItemStack(material);
         ItemMeta meta = stack.getItemMeta();
         meta.displayName(Component.text(name, WHITE));
-        if (!lore.isEmpty()) meta.lore(lore.stream().map(line -> Component.text(line, NamedTextColor.GRAY)).toList());
+        if (!lore.isEmpty()) {
+            meta.lore(lore.stream().map(line -> Component.text(line, NamedTextColor.GRAY)).toList());
+        }
         stack.setItemMeta(meta);
         return stack;
     }
@@ -124,20 +137,89 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onInventoryClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        if (!event.getView().title().equals(Component.text("MINEAI  •  ASSISTANT", GOLD))) return;
+        if (!event.getView().title().equals(Component.text(MENU_TITLE, GOLD))) return;
         event.setCancelled(true);
         int slot = event.getRawSlot();
         if (slot < 0 || slot >= event.getInventory().getSize()) return;
+
         switch (slot) {
-            case 20, 22 -> sendChatGPTLink(player);
-            case 31, 40 -> {
-                player.sendMessage(Component.text("Checking ChatGPT website...", GOLD));
-                refreshWebsiteStatus(player, event.getInventory());
+            case 20 -> requestInput(player, "✦ MineAI • Type your message in chat. Type 'cancel' to stop.");
+            case 22 -> showHistory(player);
+            case 24 -> {
+                conversations.remove(player.getUniqueId());
+                store.clear(player.getUniqueId());
+                player.sendMessage(Component.text("Your MineAI conversation has been cleared.", GOLD));
+                openMainMenu(player);
             }
-            case 24 -> sendChatGPTLink(player);
+            case 31, 40 -> refreshBackendStatus(player, event.getInventory());
             case 49 -> player.closeInventory();
             default -> { }
         }
+    }
+
+    @EventHandler
+    @SuppressWarnings("deprecation")
+    public void onAsyncPlayerChat(AsyncPlayerChatEvent event) {
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
+        if (!awaitingInput.remove(id, true)) return;
+        event.setCancelled(true);
+        String message = event.getMessage() == null ? "" : event.getMessage().trim();
+        Bukkit.getScheduler().runTask(this, () -> processChatInput(player, message));
+    }
+
+    private void processChatInput(Player player, String message) {
+        if (!player.isOnline()) return;
+        if (message.equalsIgnoreCase("cancel")) {
+            player.sendMessage(Component.text("MineAI input cancelled.", NamedTextColor.GRAY));
+            return;
+        }
+        if (message.isBlank()) {
+            player.sendMessage(Component.text("Message cannot be empty. Click Start Conversation again.", NamedTextColor.RED));
+            return;
+        }
+
+        int maxLength = Math.max(50, getConfig().getInt("chat.max-message-length", 500));
+        if (message.length() > maxLength) {
+            player.sendMessage(Component.text("Message too long. Maximum: " + maxLength + " characters.", NamedTextColor.RED));
+            return;
+        }
+
+        long cooldown = Math.max(0, getConfig().getLong("chat.cooldown-seconds", 3));
+        long now = System.currentTimeMillis();
+        long previous = cooldowns.getOrDefault(player.getUniqueId(), 0L);
+        if (now - previous < TimeUnit.SECONDS.toMillis(cooldown)) {
+            player.sendMessage(Component.text("Please wait before sending another MineAI message.", NamedTextColor.RED));
+            return;
+        }
+        cooldowns.put(player.getUniqueId(), now);
+
+        String url = getConfig().getString("backend.url", "").trim();
+        String token = getConfig().getString("backend.token", "").trim();
+        if (url.isBlank() || token.isBlank()) {
+            player.sendMessage(Component.text("MineAI backend is not configured. Ask an admin to set backend.url and backend.token.", NamedTextColor.RED));
+            return;
+        }
+
+        List<ConversationStore.Message> messages = history(player.getUniqueId());
+        messages.add(new ConversationStore.Message("user", message));
+        trimHistory(messages);
+        store.save(player.getUniqueId(), messages);
+        player.sendMessage(Component.text("✦ MineAI is thinking...", GOLD));
+
+        backend.ask(url, token, player.getUniqueId(), List.copyOf(messages))
+                .whenComplete((reply, error) -> Bukkit.getScheduler().runTask(this, () -> {
+                    if (!player.isOnline()) return;
+                    if (error != null) {
+                        player.sendMessage(Component.text("MineAI error: " + rootMessage(error), NamedTextColor.RED));
+                        return;
+                    }
+                    messages.add(new ConversationStore.Message("assistant", reply));
+                    trimHistory(messages);
+                    store.save(player.getUniqueId(), messages);
+                    player.sendMessage(Component.text("✦ MineAI", GOLD)
+                            .append(Component.text(": " + reply, WHITE)));
+                }));
     }
 
     private void showHistory(Player player) {
@@ -150,7 +232,8 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
             int start = Math.max(0, messages.size() - 8);
             for (int i = start; i < messages.size(); i++) {
                 ConversationStore.Message message = messages.get(i);
-                player.sendMessage(Component.text(message.role().equals("user") ? "You: " : "MineAI: ", message.role().equals("user") ? WHITE : GOLD)
+                boolean user = message.role().equals("user");
+                player.sendMessage(Component.text(user ? "You: " : "MineAI: ", user ? WHITE : GOLD)
                         .append(Component.text(trim(message.content(), 180), NamedTextColor.GRAY)));
             }
         }
@@ -163,20 +246,20 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
         player.sendMessage(Component.text(prompt, GOLD));
     }
 
-    private void sendChatGPTLink(Player player) {
-        player.sendMessage(Component.text("MineAI • ChatGPT", GOLD));
-        player.sendMessage(Component.text("Open ChatGPT in your browser to chat. This website link does not provide in-game AI replies.", WHITE));
-        player.sendMessage(Component.text("Click here to open ChatGPT", GOLD).clickEvent(ClickEvent.openUrl(CHATGPT_URL)));
-    }
-
-    private void refreshWebsiteStatus(Player player, Inventory inventory) {
-        websiteStatus.check().whenComplete((reachable, error) -> Bukkit.getScheduler().runTask(this, () -> {
+    private void refreshBackendStatus(Player player, Inventory inventory) {
+        String url = getConfig().getString("backend.url", "").trim();
+        if (url.isBlank()) {
+            inventory.setItem(40, item(Material.REDSTONE, "Backend Not Configured",
+                    List.of("Set backend.url in config.yml", "Then set backend.token securely")));
+            return;
+        }
+        inventory.setItem(40, item(Material.YELLOW_DYE, "Checking Backend...",
+                List.of("Contacting your MineAI backend")));
+        backend.check(url).thenAccept(status -> Bukkit.getScheduler().runTask(this, () -> {
             if (!player.isOnline() || !player.getOpenInventory().getTopInventory().equals(inventory)) return;
-            boolean online = error == null && Boolean.TRUE.equals(reachable);
+            boolean online = status.startsWith("ONLINE");
             inventory.setItem(40, item(online ? Material.LIME_DYE : Material.REDSTONE,
-                    online ? "ChatGPT Website Reachable" : "ChatGPT Website Unavailable",
-                    List.of(online ? "Public website responded." : "Could not reach chatgpt.com.",
-                            "This does not verify login or AI access.", "Click to refresh status.")));
+                    "Backend: " + status, List.of("Checks backend reachability and AI key setup", "Click refresh to check again")));
         }));
     }
 
@@ -188,19 +271,6 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
     private String trim(String value, int max) {
         if (value == null) return "";
         return value.length() <= max ? value : value.substring(0, max) + "…";
-    }
-
-    private List<String> wrap(String text, int width) {
-        List<String> lines = new ArrayList<>();
-        String remaining = text.replace("\r", "");
-        while (remaining.length() > width) {
-            int split = remaining.lastIndexOf(' ', width);
-            if (split < 1) split = width;
-            lines.add(remaining.substring(0, split));
-            remaining = remaining.substring(Math.min(split + 1, remaining.length()));
-        }
-        if (!remaining.isBlank()) lines.add(remaining);
-        return lines;
     }
 
     private String rootMessage(Throwable error) {
