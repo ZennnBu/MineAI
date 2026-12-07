@@ -1,14 +1,18 @@
 # MineAI - Black, white and shiny gold theme
-# ChatGPT website-only mode. This checks public website reachability, not login or AI chat access.
-chatgpt:
-  website-url: "https://chatgpt.com/"
-  status-check-timeout-seconds: 12
+# The OpenAI API key belongs ONLY in the backend host's private environment variables.
+# Never put the OpenAI key in this file or commit real secrets to GitHub.
+
+backend:
+  # Public HTTPS URL of the deployed MineAI backend (no trailing slash).
+  url: ""
+  # Must match MINEAI_BACKEND_TOKEN on the backend host.
+  # Set this privately in the server's plugins/MineAI/config.yml after installation.
+  token: ""
 
 chat:
   max-history-messages: 24
   max-message-length: 500
   cooldown-seconds: 3
-  max-response-chars: 3000
 
 gui:
   title: "&8&lMINE&6&lAI &8• &fAssistant"
