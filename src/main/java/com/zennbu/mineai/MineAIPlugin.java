@@ -104,8 +104,8 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
         inventory.setItem(4, item(Material.GOLD_INGOT, "✦ MineAI Assistant", List.of("Your personal knowledge companion", "Theme: Black • White • Shiny Gold")));
         inventory.setItem(20, item(Material.WRITABLE_BOOK, "Chat with AI", List.of("Start or continue your conversation", "Click to enter a message")));
         inventory.setItem(22, item(Material.PAPER, "Open ChatGPT Website", List.of("Open the official ChatGPT website", "A website link cannot power in-game AI replies")));
-        inventory.setItem(24, item(Material.CLOCK, "Chat History", List.of("View your recent conversation", "Messages saved privately for you")));
-        inventory.setItem(31, item(Material.GOLD_NUGGET, "New Conversation", List.of("Clear your current conversation")));
+        inventory.setItem(24, item(Material.PAPER, "Website-Only Mode", List.of("ChatGPT opens in your browser", "In-game AI replies are not available from a webpage link alone")));
+        inventory.setItem(31, item(Material.LIME_DYE, "Refresh Website Status", List.of("Check whether chatgpt.com responds")));
         inventory.setItem(40, item(Material.CLOCK, "ChatGPT Website Status", List.of("Checking website...", "Click to refresh")));
         inventory.setItem(49, item(Material.BARRIER, "Close", List.of("Close this menu")));
         player.openInventory(inventory);
@@ -130,11 +130,11 @@ public final class MineAIPlugin extends JavaPlugin implements Listener {
         if (slot < 0 || slot >= event.getInventory().getSize()) return;
         switch (slot) {
             case 20, 22 -> sendChatGPTLink(player);
-            case 40 -> {
+            case 31, 40 -> {
                 player.sendMessage(Component.text("Checking ChatGPT website...", GOLD));
                 refreshWebsiteStatus(player, event.getInventory());
             }
-            case 24 -> showHistory(player);
+            case 24 -> sendChatGPTLink(player);
             case 31 -> {
                 store.clear(player.getUniqueId());
                 conversations.put(player.getUniqueId(), new ArrayList<>());
